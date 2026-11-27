@@ -1,0 +1,7 @@
+- name: giant_wsi_reasoning_only
+  _target_: stager.rl.verl_agent_loop.GiantWSIStageRLAgentLoop
+  reasoning_only: true
+  max_steps: 20
+  max_retries: 3
+  max_overlength_samples: 3
+  target_image_size: 1000

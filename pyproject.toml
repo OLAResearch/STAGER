@@ -1,0 +1,99 @@
+[project]
+name = "stager"
+version = "0.1.0"
+description = "STAGER: interactive gigapixel pathology image reasoning"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "GIANT Team" }]
+keywords = ["pathology", "wsi", "llm", "agent", "gigapixel"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = [
+    # Core WSI handling (Dec 2025: v1.4.3)
+    "openslide-python>=1.4.3",
+    "openslide-bin>=4.0.0.10",
+    # Config & validation
+    "pydantic>=2.12.5",
+    "pydantic-settings>=2.12.0",
+    "structlog>=25.5.0",
+    # CLI (Dec 2025: v0.20.0)
+    "typer>=0.20.0",
+    # Numerics
+    "numpy>=2.2.6,<2.4.0",
+    "pillow>=12.0.0",
+    # LLM APIs
+    "anthropic>=0.75.0",
+    "openai>=2.13.0",
+    "tenacity>=9.1.2",
+    "httpx>=0.28.1",
+    # Benchmark metadata and GRPO data preparation
+    "huggingface_hub>=1.2.3",
+    "pyarrow>=21.0.0",
+    # Computer Vision (for CLAM-style segmentation)
+    "opencv-python>=4.12.0.88",
+    # Rate limiting for concurrent API calls
+    "aiolimiter>=1.2.1",
+    # DevEx
+    "rich>=14.2.0",
+    "tqdm>=4.67.1",
+    "pydicom>=3.0.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "ruff>=0.14.9",
+]
+
+[project.scripts]
+stager = "stager.cli.main:app"
+
+[build-system]
+requires = ["hatchling>=1.28.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["stager"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "N", "UP", "PL", "RUF"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "PLR2004",  # Allow magic numbers in tests
+    "N801",     # Allow test class names with numbers (e.g., TestP0_1_...)
+    "PLC0415",  # Allow imports inside tests
+    "RUF001",   # Allow ambiguous Unicode (intentional in Unicode tests)
+]
+"stager/llm/pricing.py" = ["PLR0913"]  # Allow many args for calculate_total_cost
+"stager/prompts/templates.py" = ["E501"]  # Prompt templates need readable lines
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests/release"]
+addopts = "-ra"
+markers = [
+    "cost: live API tests (opt-in, may spend money)",
+    "integration: integration tests requiring real WSI files (skipped if no test file)",
+    "mock: tests using mocked HTTP responses",
+    "live: tests requiring real API keys",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

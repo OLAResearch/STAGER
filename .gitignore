@@ -1,0 +1,54 @@
+data/trajectory_datasets/
+*.orig
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# logs
+*.log
+
+# env / cache
+.env
+.venv/
+venv/
+.cache/
+.pytest_cache/
+
+# experiment outputs
+outputs/
+results/
+/results_train
+/results_eval
+logs/
+wandb/
+runs/
+
+# model checkpoints
+checkpoints/
+ckpt/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# local whole-slide images
+/data/wsi/
+
+# vscode
+.vscode/
+
+# temporary files
+tmp/
+temp/
+/data/multipathqa/MultiPathQA.csv
+/data/multipathqa/manifest_sft_split.csv
+/data/multipathqa/protocol_manifest_val_test_236.csv
+/data/multipathqa/protocol_manifest_eval_236.csv

@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main, release/public-code]
+  pull_request:
+    branches: [main, release/public-code]
+  workflow_dispatch:
+
+# Least privilege: read-only by default, override per-job where needed
+permissions:
+  contents: read
+
+# Cancel superseded runs on same branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_CACHE_DIR: /tmp/uv-cache
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+
+    steps:
+      - name: Harden runner (audit)
+        uses: step-security/harden-runner@20cf305ff2072d973412fa9b1e3a4f227bda3c76 # v2.14.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@681c641aba71e4a1c380be3ab5e12ad51f415867 # v7.1.6
+        with:
+          version: "0.9.18"
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+          cache-suffix: ${{ matrix.python-version }}
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openslide-tools
+
+      - name: Check lockfile and build wheel
+        run: |
+          uv lock --check
+          uv build --wheel
+
+      - name: Smoke test the installed wheel
+        run: |
+          uv venv "$RUNNER_TEMP/stager-wheel"
+          uv pip install --python "$RUNNER_TEMP/stager-wheel/bin/python" dist/stager-*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/stager-wheel/bin/stager" --help
+          "$RUNNER_TEMP/stager-wheel/bin/stager" version
+
+      - name: Install locked test dependencies
+        run: uv sync --locked
+
+      # Public workflow tests run with the CPU client dependencies.
+      # Training tests require the separate environment in docs/training.md.
+      - name: Test public workflows
+        run: uv run --locked pytest -q
+
+      - name: Prepare the paper evaluation inputs
+        run: |
+          curl -fsSL --retry 3 --max-time 60 \
+            https://huggingface.co/datasets/tbuckley/MultiPathQA/resolve/7c9b99f9d57584541ab4f359354daa8fba1735e0/MultiPathQA.csv \
+            -o "$RUNNER_TEMP/MultiPathQA.csv"
+          uv run --locked python scripts/datasets/prepare_multipathqa.py \
+            --source-csv "$RUNNER_TEMP/MultiPathQA.csv" --output-dir "$RUNNER_TEMP/multipathqa"
+          uv run --locked python scripts/eval/eval_sft_split_test.py \
+            --manifest "$RUNNER_TEMP/multipathqa/manifest_sft_split.csv" \
+            --split eval --model Qwen/Qwen3.5-9B --mode giant_reasoning_only \
+            --retrieval-cache-dir "$RUNNER_TEMP/conch-cache" \
+            --output-root "$RUNNER_TEMP/paper-eval" --run-name ci --dry-run
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: read-all
+    steps:
+      - name: Harden runner (audit)
+        uses: step-security/harden-runner@20cf305ff2072d973412fa9b1e3a4f227bda3c76 # v2.14.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+      - name: Dependency Review
+        uses: actions/dependency-review-action@3c4e3dcb1aa7874d2c16be7d79418e9b7efd6261 # v4.8.2
