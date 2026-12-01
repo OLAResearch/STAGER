@@ -19,7 +19,10 @@ from dataclasses import dataclass
 
 # Regex patterns for extracting answers
 _INT_RE = re.compile(r"\b(\d+)\b")
-_LETTER_RE = re.compile(r"\b([A-D])\b", re.IGNORECASE)
+_LETTER_OPTION_RE = re.compile(
+    r"\A(?:option\s+([A-D])\b|\(([A-D])\)|([A-D])(?:\.|\Z))",
+    re.IGNORECASE,
+)
 _STRICT_JSON_FENCE_RE = re.compile(
     r"\A```(?:json)?\s*(?P<body>\{.*\})\s*```\Z",
     re.IGNORECASE | re.DOTALL,
@@ -73,12 +76,12 @@ def _extract_panda_label(text: str) -> int | None:
 
 def _extract_from_options(text: str, options: list[str]) -> int | None:
     """Extract label from text when options are provided."""
-    # Letter extraction (only for 4-option questions)
+    # Four-option questions accept a bare letter or an explicit leading marker.
     if len(options) == _LETTER_OPTION_COUNT:
-        m = _LETTER_RE.search(text)
-        if m:
-            letter = m.group(1).upper()
-            return ord(letter) - ord("A") + 1  # A=1, B=2, C=3, D=4
+        match = _LETTER_OPTION_RE.match(text)
+        if match:
+            letter = next(group for group in match.groups() if group is not None)
+            return ord(letter.upper()) - ord("A") + 1
 
     # Integer extraction (1-based): prefer the first integer that is in-range.
     for m in _INT_RE.finditer(text):

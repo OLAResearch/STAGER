@@ -396,7 +396,7 @@ def build_benchmark_command(
 
 
 def run_evaluation(args: argparse.Namespace) -> dict[str, Any] | None:
-    run_dir = args.output_root / args.run_name
+    run_dir = (args.output_root / args.run_name).resolve()
     benchmark_csv = run_dir / "inputs/slidebench_cptac.csv"
     results_dir = run_dir / "results"
 
@@ -434,8 +434,19 @@ def run_evaluation(args: argparse.Namespace) -> dict[str, Any] | None:
     if args.dry_run:
         return None
 
-    subprocess.run(command, cwd=REPO_ROOT, check=True)
-    results_path = results_dir / f"{args.run_name}_results.json"
+    # The benchmark writes its pretty-printed JSON after the logs on stdout.
+    summary_lines: list[str] = []
+    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            if line == "{\n":
+                summary_lines = [line]
+            elif summary_lines:
+                summary_lines.append(line)
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, command)
+    results_path = REPO_ROOT / json.loads("".join(summary_lines))["results_path"]
     if not results_path.is_file():
         raise FileNotFoundError(f"Expected results file not found: {results_path}")
     summary = summarize_results(

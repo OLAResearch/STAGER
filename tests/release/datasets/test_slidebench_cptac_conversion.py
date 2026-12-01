@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import csv
 import json
+import sys
 from pathlib import Path
 
 import pytest
+
+from scripts.eval import eval_slidebench_cptac as evaluation
 
 from stager.datasets.slidebench_cptac import (
     GIANT_EVAL_COLUMNS,
@@ -120,3 +123,41 @@ def test_conversion_fails_closed_on_missing_wsi(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError, match="Missing 2 CPTAC WSI"):
         convert_slidebench_vqa_rows(source, wsi_root=wsi_root)
+
+
+def test_cptac_no_resume_summarizes_the_current_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.csv"
+    write_source_csv(source)
+    for slide in ("C3N-00432-22", "C3N-00432-21"):
+        (tmp_path / f"{slide}.svs").touch()
+
+    results_dir = tmp_path / "fresh" / "results"
+    results_dir.mkdir(parents=True)
+    (results_dir / "fresh_results.json").write_text("{}")
+    actual_path = results_dir / "benchmark_20261201_130000_results.json"
+    actual_path.write_text(json.dumps({"results": [
+        {"item_id": "cptac_0", "truth_label": 2, "predicted_label": 2},
+        {"item_id": "cptac_1", "truth_label": 4, "predicted_label": 1},
+    ]}))
+
+    build_command = evaluation.build_benchmark_command
+
+    def fake_benchmark_command(*args, **kwargs):
+        command = build_command(*args, **kwargs)
+        assert "--no-resume" in command
+        payload = json.dumps({"results_path": str(actual_path)}, indent=2)
+        return [sys.executable, "-c", f"print('Running benchmark'); print({payload!r})"]
+
+    monkeypatch.setattr(evaluation, "build_benchmark_command", fake_benchmark_command)
+    monkeypatch.setattr(sys, "argv", [
+        "cptac", "run", "--source-csv", str(source), "--wsi-root", str(tmp_path),
+        "--output-root", str(tmp_path), "--run-name", "fresh", "--no-resume",
+        "--retrieval-cache-dir", str(tmp_path),
+    ])
+
+    summary = evaluation.run_evaluation(evaluation.parse_args())
+    assert summary is not None
+    assert summary["results_path"] == str(actual_path)
+    assert summary["overall"]["accuracy"] == 0.5

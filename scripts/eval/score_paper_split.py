@@ -7,6 +7,8 @@ from pathlib import Path
 from eval_sft_split_test import (
     DEFAULT_MANIFEST,
     SUBSETS,
+    check_case_coverage,
+    load_paper_eval_ids,
     load_split_rows,
     score_subset_rows,
 )
@@ -24,6 +26,7 @@ def main() -> None:
     args = parser.parse_args()
 
     expected = load_split_rows(args.manifest, "eval")
+    paper_ids = load_paper_eval_ids()
     scores = {}
     correct = 0
     total = 0
@@ -37,11 +40,14 @@ def main() -> None:
             rows.extend(json.loads(files[0].read_text())["results"])
 
         ids = [str(row["item_id"]) for row in rows]
-        expected_ids = {row["case_id"] for row in expected[subset]}
-        if len(ids) != len(set(ids)) or set(ids) != expected_ids:
-            parser.error(
-                f"{subset}: duplicate IDs or incomplete match to the evaluation manifest"
+        try:
+            check_case_coverage(
+                subset, [row["case_id"] for row in expected[subset]], paper_ids[subset],
+                source=args.manifest,
             )
+            check_case_coverage(subset, ids, paper_ids[subset], source=args.run_dirs[0])
+        except ValueError as error:
+            parser.error(str(error))
         result = score_subset_rows(rows=rows, subset=subset, results_path=args.run_dirs[0])
         scores[subset] = result["score"]
         correct += result["n_correct"]

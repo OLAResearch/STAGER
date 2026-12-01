@@ -117,6 +117,29 @@ def load_split_rows(manifest_path: Path, split: str) -> dict[str, list[dict[str,
 
 
 
+def load_paper_eval_ids() -> dict[str, set[str]]:
+    ids_by_subset: dict[str, set[str]] = {subset: set() for subset in SUBSETS}
+    path = REPO_ROOT / "data/multipathqa/paper_split_ids.csv"
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            if row["split"] == "eval":
+                ids_by_subset[row["benchmark_name"]].add(row["case_id"])
+    return ids_by_subset
+
+
+def check_case_coverage(
+    subset: str, ids: list[str], expected: set[str], *, source: Path
+) -> None:
+    found = set(ids)
+    if found != expected or len(ids) != len(found):
+        raise ValueError(
+            f"{subset}: case coverage mismatch in {source}; "
+            f"missing={sorted(expected - found)[:10]}, "
+            f"unexpected={sorted(found - expected)[:10]}, "
+            f"duplicate rows={len(ids) - len(found)}"
+        )
+
+
 def original_id_key_from_manifest(row: dict[str, str]) -> tuple[str, str, str, str, str]:
     return (
         row["benchmark_name"],
@@ -167,6 +190,12 @@ def original_ids_by_subset_for_split(
     split: str,
 ) -> tuple[dict[str, set[str]], list[dict[str, Any]]]:
     grouped = load_split_rows(manifest_path, split)
+    if split in {"eval", "val_test"}:
+        for subset, expected in load_paper_eval_ids().items():
+            check_case_coverage(
+                subset, [row["case_id"] for row in grouped[subset]], expected,
+                source=manifest_path,
+            )
     original_ids = load_original_benchmark_ids(multipathqa_csv)
     ids_by_subset: dict[str, set[str]] = {}
     manifest_summary: list[dict[str, Any]] = []
@@ -181,7 +210,9 @@ def original_ids_by_subset_for_split(
             if original_id is None:
                 missing.append(f"{subset}:{row.get('case_id', '<unknown>')}")
                 continue
-            ids.add(str(original_id))
+            if original_id in ids and split in {"eval", "val_test"}:
+                raise ValueError(f"{subset}: repeated original ID {original_id} in {manifest_path}")
+            ids.add(original_id)
         ids_by_subset[subset] = ids
         manifest_summary.append(
             {
@@ -294,8 +325,19 @@ def build_command(args: argparse.Namespace, subset: str, csv_path: Path, output_
     return cmd
 
 
-def prepare_subset_runs(args: argparse.Namespace, run_dir: Path) -> list[SubsetRun]:
+def prepare_subset_runs(
+    args: argparse.Namespace,
+    run_dir: Path,
+    *,
+    paper_ids: dict[str, set[str]] | None = None,
+) -> list[SubsetRun]:
     grouped = load_split_rows(args.manifest, args.split)
+    if paper_ids is not None:
+        for subset, expected in paper_ids.items():
+            check_case_coverage(
+                subset, [row["case_id"] for row in grouped[subset]], expected,
+                source=args.manifest,
+            )
     if args.item_ids:
         if args.sample_items is not None:
             raise SystemExit("--item-ids and --sample-items are mutually exclusive")
@@ -518,6 +560,7 @@ def merge_rerun_results(
     args: argparse.Namespace,
     run_dir: Path,
     subset_runs: list[SubsetRun],
+    paper_ids: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     if args.rerun_failed_from_run_dir is None:
         raise ValueError("rerun_failed_from_run_dir is required")
@@ -532,6 +575,11 @@ def merge_rerun_results(
     for subset in SUBSETS:
         old_result_path, old_data = existing_results[subset]
         old_rows = list(old_data.get("results") or [])
+        if paper_ids is not None:
+            check_case_coverage(
+                subset, [str(row.get("item_id")) for row in old_rows], paper_ids[subset],
+                source=old_result_path,
+            )
         rerun_rows: list[dict[str, Any]] = []
         rerun_item = run_by_subset.get(subset)
         template: dict[str, Any] | None = None
@@ -889,7 +937,12 @@ def summarize_existing_results(args: argparse.Namespace, run_dir: Path) -> dict[
         ]
         found_ids = {str(row.get("item_id")) for row in filtered_rows}
         missing_ids = sorted(split_ids - found_ids)
-        if missing_ids:
+        if args.split in {"eval", "val_test"}:
+            check_case_coverage(
+                subset, [str(row.get("item_id")) for row in filtered_rows], split_ids,
+                source=results_path,
+            )
+        elif missing_ids:
             raise ValueError(
                 f"{subset}: missing {len(missing_ids)} split-{args.split} item(s) in "
                 f"{results_path}; examples: {missing_ids[:10]}"
@@ -1054,7 +1107,15 @@ def main() -> None:
         print(json.dumps(summary, indent=2))
         return
 
-    subset_runs = prepare_subset_runs(args, run_dir)
+    full_paper_eval = (
+        args.split in {"eval", "val_test"}
+        and not args.max_items
+        and args.max_items_per_subset is None
+        and args.sample_items is None
+        and not args.item_ids
+    )
+    paper_ids = load_paper_eval_ids() if full_paper_eval else None
+    subset_runs = prepare_subset_runs(args, run_dir, paper_ids=paper_ids)
     commands_path = run_dir / "commands.json"
     commands_path.write_text(
         json.dumps(
@@ -1090,6 +1151,7 @@ def main() -> None:
             args=args,
             run_dir=run_dir,
             subset_runs=subset_runs,
+            paper_ids=paper_ids,
         )
         print(json.dumps(summary, indent=2))
         return
@@ -1098,6 +1160,11 @@ def main() -> None:
     for item in subset_runs:
         results_path = find_results_path(item.output_dir, item.subset)
         rows = json.loads(results_path.read_text(encoding="utf-8")).get("results") or []
+        if paper_ids is not None:
+            check_case_coverage(
+                item.subset, [str(row.get("item_id")) for row in rows], paper_ids[item.subset],
+                source=results_path,
+            )
         subset_summaries.append(
             score_subset_rows(
                 rows=rows,

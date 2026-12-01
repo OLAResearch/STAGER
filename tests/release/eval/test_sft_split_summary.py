@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
+from scripts.eval import eval_sft_split_test as split_eval
 from scripts.eval.eval_sft_split_test import (
     load_split_rows,
     qwen_env_for_subset,
@@ -102,3 +104,45 @@ def test_mixed_summary_contains_deterministic_bootstrap(tmp_path: Path) -> None:
     assert not any(
         key.startswith("_") for item in saved["per_subset"] for key in item
     )
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "unexpected", "recorded_failure"])
+def test_full_eval_summary_requires_fixed_case_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    subset_runs = []
+    for subset, ids in split_eval.load_paper_eval_ids().items():
+        output_dir = tmp_path / "outputs" / subset
+        output_dir.mkdir(parents=True)
+        rows = [
+            {"item_id": case_id, "truth_label": 1, "error": "WSI read failure"}
+            for case_id in sorted(ids)
+        ]
+        if subset == "gtex":
+            if change == "missing":
+                rows.pop()
+            elif change == "duplicate":
+                rows[-1] = rows[0]
+            elif change == "unexpected":
+                rows[-1]["item_id"] = "unexpected"
+        (output_dir / f"{subset}_test_results.json").write_text(json.dumps({"results": rows}))
+        subset_runs.append(split_eval.SubsetRun(subset, tmp_path / "unused.csv", output_dir, []))
+
+    monkeypatch.setattr(split_eval, "prepare_subset_runs", lambda *args, **kwargs: subset_runs)
+    monkeypatch.setattr(split_eval, "run_command", lambda *args, **kwargs: None)
+    monkeypatch.setenv("QWEN_SFT_ALLOW_GENERIC_CROP_FALLBACK", "0")
+    monkeypatch.setattr(sys, "argv", [
+        "eval_sft_split_test", "--model", "dummy", "--split", "eval",
+        "--output-root", str(tmp_path), "--run-name", "eval",
+    ])
+    summary_path = tmp_path / "eval/mixed_eval_summary.json"
+
+    if change == "recorded_failure":
+        split_eval.main()
+        summary = json.loads(summary_path.read_text())
+        assert summary["n_total"] == 236
+        assert summary["n_correct"] == 0
+    else:
+        with pytest.raises(ValueError, match="gtex: case coverage mismatch"):
+            split_eval.main()
+        assert not summary_path.exists()
