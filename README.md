@@ -2,7 +2,7 @@
 
 **Learning Along the Way: Student-State Supervision for Interactive Gigapixel Pathology Image Reasoning**
 
-[🤗 Models](https://huggingface.co/collections/OLAResearchX/stager)
+[📄 Paper (arXiv)](https://arxiv.org/abs/2612.05599) · [🤗 Models](https://huggingface.co/collections/OLAResearchX/stager)
 
 ## Overview
 
