@@ -101,3 +101,15 @@ The commands run directly in a compatible Linux GPU environment. On clusters, ob
 ## Acknowledgments
 
 Our implementation builds upon the whole-slide navigation and evaluation code from [GIANT](https://github.com/The-Obstacle-Is-The-Way/gigapixel-goblin). We thank the authors for making their work publicly available.
+
+
+## Citation
+```
+@article{wu2026learningwaystudentstatesupervision,
+  title = {Learning Along the Way: Student-State Supervision for Interactive Gigapixel Pathology Image Reasoning},
+  author = {Yicong Wu and Mingyuan Li and Hans Moen and Shaoxiong Ji},
+  year = {2026},
+  journal = {arXiv preprint arXiv:2612.05599},
+  url = {https://arxiv.org/abs/2612.05599}
+}
+```
